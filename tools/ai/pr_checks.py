@@ -40,12 +40,20 @@ def main() -> int:
 
     files = git("diff", "--name-only", f"{a.base}...{a.head}").split()
     contract = "api/openapi.yaml" in files
-    spec_change = any(f.startswith("openspec/changes/") for f in files)
+    # Exclude task ticks, deletions, blank lines and standalone HTML comment lines.
+    spec_change = bool(git(
+        "diff", "--ignore-blank-lines", "--ignore-space-at-eol", "--no-renames", "--diff-filter=AM",
+        "--ignore-matching-lines=^[[:space:]]*(<!--.*-->)?[[:space:]]*$",
+        f"{a.base}...{a.head}", "--",
+        ":(glob)openspec/changes/*/specs/*/spec.md",
+        ":(glob)openspec/changes/archive/*/specs/*/spec.md",
+    ))
     generated = [f for f in files if f.startswith(GENERATED)]
     errors, warnings, ok = [], [], []
 
     if contract and not spec_change:
-        errors.append("`api/openapi.yaml` changed, but the PR has no `openspec/changes/<id>/`. "
+        errors.append("`api/openapi.yaml` changed without an added or modified OpenSpec delta "
+                      "(`openspec/changes/<id>/specs/<capability>/spec.md` or its archive). "
                       "The AGENTS.md order: a spec change first, then the contract.")
     elif contract:
         ok.append("The contract changed together with an OpenSpec change.")

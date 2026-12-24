@@ -137,3 +137,23 @@ bookings.”; the day schedule — “Could not load the day schedule.”.
 
 Empty states: for a student — “No windows this week. A teacher publishes windows in advance — check
 back later”; in the day schedule — “No windows on this day”.
+
+## 7. Window booking review
+
+**Pending [owner answers](../docs/product/PRD.md#temporary-closure-of-booking) and API design.**
+These are review cases for the two screens, outside the current response map. The “closed” chip
+in section 1 conflates several refusals. Neither that chip nor a grid with zero bookable slots
+establishes that a teacher closed booking.
+
+| Case to show in the mockups | Evidence required before UI implementation |
+| --- | --- |
+| Teacher, day schedule | Select by `windowId`. Show close with reason, validation, failure and reopen on that window. Identify the source of state and permissions after reload. Keep booking cancellation separate. |
+| Student, closure | Show the window header with “Booking closed”, a distinct non-colour cue and the teacher's reason from window data, even with no bookings. Disable selection and submission. |
+| Occupancy and other refusals | Compare with `taken`, `mine`, `TOO_LATE` and `NO_SHOW_LIMIT`. Only the time case warrants the two-hour legend. Show closure independently of the winning slot refusal. Respect §6.1. |
+| Cancelled window | Keep “Window cancelled” and its existing treatment distinct. Never source the closure reason from `Booking.cancelReason` or `Error.message`. |
+| Selection predates closure | Show the server refusal and refreshed window. Clear the invalid selection without the “Just taken” treatment for a closure refusal. |
+| Reopened | Remove the closure notice. Read fresh server flags for each slot. Compare an eligible slot with one still blocked. |
+
+Map approved cases to actual fields, error codes, variants, copy and actions in sections 1, 3 and 4.
+Check both `screens/student.html` and `screens/teacher-day.html` at 390 and 1280 px, including a
+long reason and keyboard access. Stop if a visible state cannot be recovered from a server response.

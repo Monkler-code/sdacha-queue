@@ -55,8 +55,12 @@ pick one yourself — stop and describe the discrepancy in the issue or PR.
 - Do not change API response shapes without updating `api/openapi.yaml` in the same PR.
 - Do not hand-edit generated files (`backend/app/generated/`, `frontend/src/api/schema.d.ts`) —
   regenerate them.
-- A task that changes a booking, cancellation or attendance rule: read `.skills/rule-change/SKILL.md`
-  first.
+- Read `.skills/rule-change/SKILL.md` before changing booking, cancellation or attendance rules,
+  including window availability on either screen. For temporary closure, start with the pending
+  [owner questions](docs/product/PRD.md#temporary-closure-of-booking). A `ready-for-review` label
+  only confirms triage. Stop before implementation if the rule lacks owner approval.
+- In reviews, check the quoted file and section. Invalid references in negative tests or audit
+  examples describe the check itself and do not establish an error in the contract.
 - Only the server owns time: UTC, no rounding. The UI does not compute bookability or cancellability
   — it reads `Slot.bookable` and `Booking.cancellable` from the response.
 - Everything in the repository is in English: code, identifiers, docs, UI copy, `message`
