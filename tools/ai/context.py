@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Context for an AI step: only what the task needs, not the whole repository.
 
-review      — the PR diff + AGENTS.md + affected specs + quoted reglament clauses
+review      — the PR diff + AGENTS.md + affected specs + cited clauses and owner decisions
               + the report of deterministic checks
 docs-drift  — README/AGENTS + user documentation + contract codes and paths + the reglament
 release     — the list of commits and PRs between tags + the checks report
@@ -20,9 +20,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
-from tools.reglament import active_text  # noqa: E402
-
-SECTION_RE = re.compile(r"§\s?(\d+)(?:\.(\d+))?")
+from tools.check_refs import DECISION, cited, owner_decisions  # noqa: E402
+from tools.reglament import active_text, points  # noqa: E402
 
 
 def sh(*cmd: str) -> str:
@@ -48,26 +47,29 @@ def reg_points(text: str) -> dict[str, str]:
     }
 
 
-def cited_points(*texts: str) -> list[str]:
-    out = set()
-    for t in texts:
-        for sec, pt in SECTION_RE.findall(t):
-            out.add(f"{sec}.{pt}" if pt else sec)
-    return sorted(out, key=lambda s: [int(x) for x in s.split(".")])
-
-
-def reg_excerpt(points: list[str]) -> str:
+def source_excerpt(*texts: str) -> str:
+    """Resolve the same references for PR review and MCP. Flag missing sources explicitly."""
     reg_id, text = active_reglament()
     pts = reg_points(text)
+    decisions = owner_decisions()
+    source = "\n".join(texts)
     lines = []
-    for p in points:
+    for p in sorted(cited(source, points(text))):
         if "." in p:
-            if p in pts:
-                lines.append(pts[p])
+            lines.append(pts.get(p, f"Missing clause §{p} in {reg_id}"))
         else:
-            lines += [v for k, v in pts.items() if k.split(".")[0] == p]
-    body = "\n".join(dict.fromkeys(lines)) or "(the change has no references to reglament clauses)"
-    return f"## Reglament {reg_id} — quoted clauses only\n\n{body}\n"
+            section = [v for k, v in pts.items() if k.split(".")[0] == p]
+            lines.extend(section or [f"Missing section §{p} in {reg_id}"])
+    out = []
+    if lines:
+        out.append(f"## Reglament {reg_id} — quoted clauses only\n\n" + "\n".join(dict.fromkeys(lines)))
+    refs = sorted(set(DECISION.findall(source)))
+    if refs:
+        out.append("## Owner decisions\n\n" + "\n".join(
+            decisions.get(d, f"Missing decision {d} — ask the owner.")
+            or f"Ambiguous decision {d} — ask the owner." for d in refs
+        ))
+    return "\n\n".join(out) or "No §N.M or D-NN references. Ask the owner if a rule is missing."
 
 
 def block(title: str, body: str, lang: str = "") -> str:
@@ -75,19 +77,24 @@ def block(title: str, body: str, lang: str = "") -> str:
 
 
 def review(base: str, head: str, checks: str | None) -> str:
-    files = sh("git", "diff", "--name-only", f"{base}...{head}").split()
+    files = sh("git", "diff", "--name-only", "-z", f"{base}...{head}").split("\0")[:-1]
     diff = sh("git", "diff", "--unified=3", f"{base}...{head}", "--",
               ".", ":(exclude)*.lock", ":(exclude)*/generated/*", ":(exclude)*.png",
               ":(exclude)package-lock.json", ":(exclude)*/schema.d.ts")
     log = sh("git", "log", "--format=- %h %s", f"{base}..{head}")
-    specs = sorted({f.split("/")[2] for f in files if f.startswith("openspec/specs/")}
-                   | {p.parent.parent.name for f in files if f.startswith("openspec/changes/")
-                      for p in [Path(f)] if "specs" in p.parts})
+    specs = sorted({Path(f).parent.name for f in files
+                    if f.startswith("openspec/") and Path(f).match("specs/*/spec.md")})
     spec_text = ""
     for name in specs:
-        p = ROOT / "openspec" / "specs" / name / "spec.md"
-        if p.exists():
-            spec_text += block(f"Spec {name} (current in head)", p.read_text(encoding="utf-8"), "md")
+        current = sh("git", "show", f"{head}:openspec/specs/{name}/spec.md")
+        if current:
+            spec_text += block(f"Spec {name} (current in head)", current, "md")
+    # Keep examples and deleted lines in the review diff, but do not turn them into rule citations.
+    sources = sh("git", "diff", "--unified=0", f"{base}...{head}", "--",
+                 ":(glob)openspec/**/specs/*/spec.md", "docs/product/PRD.md",
+                 "docs/product/owner-decisions.md", "api/openapi.yaml", "design/state-map.md")
+    added = "\n".join(line[1:] for line in sources.splitlines()
+                      if line.startswith("+") and not line.startswith("+++ "))
     parts = [
         "# PR review context",
         block("Repository rules (AGENTS.md)", (ROOT / "AGENTS.md").read_text(encoding="utf-8"), "md"),
@@ -99,7 +106,7 @@ def review(base: str, head: str, checks: str | None) -> str:
     # The diff goes right after the checks: llm_step trims the context from the end, and the specs
     # are cheaper to lose than the subject of the review. Found by the AI review of PR #3.
     parts += [block("Diff (generated and lock files excluded)", diff, "diff"),
-              reg_excerpt(cited_points(diff, spec_text)), spec_text]
+              source_excerpt(added, spec_text), spec_text]
     return "\n".join(p for p in parts if p)
 
 

@@ -22,12 +22,18 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Trace reglament → specs → contract
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Trace references and validate OpenSpec and OpenAPI
         id: refs
         continue-on-error: true
         run: |
           set -o pipefail
           { echo '### check_refs'; echo '```'; python3 tools/check_refs.py 2>&1; echo '```'; } | tee refs.md
+          npx -y @fission-ai/openspec@2.2.0 validate --all --strict 2>&1 | tee -a refs.md
+          npx -y @redocly/cli@2.85.0 lint api/openapi.yaml 2>&1 | tee -a refs.md
 
       - name: Breaking contract changes (oasdiff)
         run: |
