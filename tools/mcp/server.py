@@ -2,7 +2,7 @@
 """MCP server of the Sdacha Queue project: one address for questions.
 
 Resources — documents with an id and a version: the reglament in force, OpenSpec specs,
-the OpenAPI contract, PRD, state map, AGENTS.md and the project skill.
+the OpenAPI contract, AGENTS.md and the project skill.
 Tools — actions: a reglament search (the same BM25 as support uses), the reglament clauses
 quoted in an issue text, and the check_refs trace.
 
@@ -33,10 +33,6 @@ SPECS_DIR = ROOT / "openspec" / "specs"
 CONTRACT = ROOT / "api" / "openapi.yaml"
 AGENTS = ROOT / "AGENTS.md"
 SKILL = ROOT / ".skills" / "rule-change" / "SKILL.md"
-REVIEW_DOCS = {
-    "product://prd": ("PRD and open owner questions", ROOT / "docs/product/PRD.md"),
-    "design://state-map": ("UI states and review cases", ROOT / "design/state-map.md"),
-}
 
 
 def contract_version() -> str:
@@ -88,9 +84,6 @@ def resources() -> list[dict]:
             "description": "How to change a booking or cancellation rule: input, what to change, checks",
             "mimeType": "text/markdown",
         })
-    for uri, (name, path) in REVIEW_DOCS.items():
-        out.append({"uri": uri, "name": name, "description": str(path.relative_to(ROOT)),
-                    "mimeType": "text/markdown"})
     return out
 
 
@@ -108,8 +101,6 @@ def read_resource(uri: str) -> tuple[str, str]:
         return p.read_text(encoding="utf-8"), "text/markdown"
     if uri == "contract://openapi":
         return CONTRACT.read_text(encoding="utf-8"), "application/yaml"
-    if uri in REVIEW_DOCS:
-        return REVIEW_DOCS[uri][1].read_text(encoding="utf-8"), "text/markdown"
     if uri == "agents://AGENTS.md" and AGENTS.exists():
         return AGENTS.read_text(encoding="utf-8"), "text/markdown"
     if uri == "skill://rule-change" and SKILL.exists():
@@ -133,7 +124,8 @@ TOOLS = [
     },
     {
         "name": "task_context",
-        "description": "Resolve cited reglament clauses (including ranges) and owner decisions (D-NN).",
+        "description": "The reglament clauses an issue text references: quoted ones only, "
+                       "not the whole reglament.",
         "inputSchema": {
             "type": "object",
             "properties": {"issue_text": {"type": "string", "description": "The whole issue text"}},
@@ -164,15 +156,16 @@ def call_tool(name: str, args: dict) -> str:
     if name == "task_context":
         import context as ai_context  # tools/ai/context.py
 
-        return ai_context.source_excerpt(str(args.get("issue_text", "")))
+        text = str(args.get("issue_text", ""))
+        points = ai_context.cited_points(text)
+        if not points:
+            return "The text has no §N.M or D-NN references: name a reglament clause."
+        return ai_context.reg_excerpt(points)
 
     if name == "check_refs":
         proc = subprocess.run([sys.executable, str(ROOT / "tools" / "check_refs.py")],
                               cwd=ROOT, capture_output=True, text=True, check=False)
-        report = (proc.stdout + proc.stderr).strip() or f"exit code {proc.returncode}"
-        if proc.returncode:
-            raise RuntimeError(report)  # tools/call returns the diagnostics with isError=true
-        return report
+        return (proc.stdout + proc.stderr).strip() or f"exit code {proc.returncode}"
 
     raise KeyError(f"unknown tool: {name}")
 
